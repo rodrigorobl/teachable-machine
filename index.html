@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teachable Machine</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #fff;
+      color: #111;
+      max-width: 400px;
+      margin: 48px auto;
+      padding: 0 16px;
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      font-size: 0.875rem;
+      color: #666;
+      margin-bottom: 24px;
+    }
+
+    #webcam-container {
+      margin-bottom: 20px;
+    }
+
+    #webcam-container canvas {
+      display: block;
+      border-radius: 10px;
+      width: 200px;
+      height: 200px;
+    }
+
+    button {
+      display: inline-block;
+      padding: 10px 24px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      background: #111;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-bottom: 24px;
+      transition: background 0.15s;
+    }
+
+    button:hover { background: #333; }
+    button:disabled { background: #999; cursor: not-allowed; }
+
+    #status {
+      font-size: 0.875rem;
+      color: #555;
+      margin-bottom: 16px;
+      min-height: 20px;
+    }
+
+    #label-container {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .prediction {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .prediction-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.875rem;
+    }
+
+    .prediction-name { font-weight: 500; }
+    .prediction-pct { color: #555; }
+
+    .bar-track {
+      height: 6px;
+      background: #eee;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: #111;
+      border-radius: 3px;
+      transition: width 0.1s ease;
+      width: 0%;
+    }
+
+    #error {
+      display: none;
+      margin-top: 16px;
+      padding: 12px 14px;
+      background: #fff3f3;
+      border: 1px solid #ffcccc;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      color: #c00;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Teachable Machine</h1>
+  <p class="subtitle">Classificação de imagens em tempo real</p>
+
+  <div id="webcam-container"></div>
+
+  <button id="btn-start" onclick="init()">Iniciar</button>
+
+  <div id="status"></div>
+  <div id="label-container"></div>
+  <div id="error"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <script>
+    const MODEL_URL = "./my_model/";
+
+    let model, webcam, labelContainer, maxPredictions;
+
+    function setStatus(msg) {
+      document.getElementById("status").textContent = msg;
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("error");
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    async function init() {
+      const btn = document.getElementById("btn-start");
+      btn.disabled = true;
+      setStatus("Carregando modelo...");
+
+      try {
+        model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+        maxPredictions = model.getTotalClasses();
+      } catch (e) {
+        showError("Erro ao carregar o modelo. Certifique-se de que a pasta my_model/ está presente e o servidor está rodando.");
+        btn.disabled = false;
+        setStatus("");
+        return;
+      }
+
+      setStatus("Acessando webcam...");
+
+      try {
+        webcam = new tmImage.Webcam(200, 200, true);
+        await webcam.setup();
+        await webcam.play();
+      } catch (e) {
+        showError("Não foi possível acessar a webcam. Verifique as permissões do navegador.");
+        btn.disabled = false;
+        setStatus("");
+        return;
+      }
+
+      document.getElementById("webcam-container").appendChild(webcam.canvas);
+      btn.style.display = "none";
+      setStatus("");
+
+      labelContainer = document.getElementById("label-container");
+      for (let i = 0; i < maxPredictions; i++) {
+        const div = document.createElement("div");
+        div.className = "prediction";
+        div.innerHTML = `
+          <div class="prediction-header">
+            <span class="prediction-name"></span>
+            <span class="prediction-pct">0%</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill"></div></div>
+        `;
+        labelContainer.appendChild(div);
+      }
+
+      window.requestAnimationFrame(loop);
+    }
+
+    async function loop() {
+      webcam.update();
+      await predict();
+      window.requestAnimationFrame(loop);
+    }
+
+    async function predict() {
+      const predictions = await model.predict(webcam.canvas);
+      predictions.forEach((p, i) => {
+        const el = labelContainer.childNodes[i];
+        const pct = Math.round(p.probability * 100);
+        el.querySelector(".prediction-name").textContent = p.className;
+        el.querySelector(".prediction-pct").textContent = pct + "%";
+        el.querySelector(".bar-fill").style.width = pct + "%";
+      });
+    }
+  </script>
+</body>
+</html>
